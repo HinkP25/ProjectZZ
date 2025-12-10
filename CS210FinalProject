@@ -1,0 +1,328 @@
+#include <iostream>
+#include <vector>
+#include <queue>
+#include <stack>
+#include <unordered_map>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <algorithm>
+using namespace std;
+
+struct Package {
+    int id;
+    string address;
+    int zip;
+    int priority;
+    bool delivered;
+};
+
+vector<Package> allPackages;
+queue<int> deliveryQueue;
+stack<int> undoStack;
+unordered_map<int,int> packageIndex;
+
+struct ZipNode {
+    int zip;
+    vector<int> ids;
+    ZipNode* left;
+    ZipNode* right;
+    ZipNode(int z) {
+        zip = z;
+        left = nullptr;
+        right = nullptr;
+    }
+};
+
+ZipNode* zipRoot = nullptr;
+
+ZipNode* insertZip(ZipNode* node, int zip, int id) {
+    if (node == nullptr) {
+        ZipNode* newNode = new ZipNode(zip);
+        newNode->ids.push_back(id);
+        return newNode;
+    }
+    if (zip < node->zip)
+        node->left = insertZip(node->left, zip, id);
+    else if (zip > node->zip)
+        node->right = insertZip(node->right, zip, id);
+    else
+        node->ids.push_back(id);
+    return node;
+}
+
+void printZipTree(ZipNode* node) {
+    if (node == nullptr) return;
+    printZipTree(node->left);
+    cout << " ZIP " << node->zip << ": ";
+    for (int id : node->ids) cout << id << " ";
+    cout << endl;
+    printZipTree(node->right);
+}
+
+unordered_map<string, vector<string>> routeGraph = {
+    {"Station", {"92001"}},
+    {"92001", {"92003"}},
+    {"92003", {"92005"}},
+    {"92005", {"92010"}},
+    {"92010", {"Station"}}
+};
+
+void findPath(string start, string end) {
+    if (!routeGraph.count(start)) routeGraph[start] = {};
+    if (!routeGraph.count(end)) routeGraph[end] = {};
+    queue<string> q;
+    unordered_map<string,string> parent;
+    q.push(start);
+    parent[start] = "";
+
+    while (!q.empty()) {
+        string current = q.front(); q.pop();
+        if (current == end) break;
+        for (string next : routeGraph[current]) {
+            if (!parent.count(next)) {
+                parent[next] = current;
+                q.push(next);
+            }
+        }
+    }
+
+    if (!parent.count(end)) {
+        cout << " No path found.\n";
+        return;
+    }
+
+    vector<string> path;
+    for (string at = end; at != ""; at = parent[at])
+        path.push_back(at);
+    reverse(path.begin(), path.end());
+
+    cout << " Path: ";
+    for (string node : path)
+        cout << node << " ";
+    cout << endl;
+}
+
+bool loadCSV(string file) {
+    ifstream in(file);
+    if (!in) {
+        cout << " File not found.\n";
+        return false;
+    }
+    allPackages.clear();
+    packageIndex.clear();
+    while (!deliveryQueue.empty()) deliveryQueue.pop();
+    while (!undoStack.empty()) undoStack.pop();
+    zipRoot = nullptr;
+
+    string line;
+    getline(in, line);
+
+    while (getline(in, line)) {
+        if (line == "") continue;
+        stringstream ss(line);
+        Package p;
+        string temp;
+        try {
+            getline(ss, temp, ','); p.id = stoi(temp);
+            getline(ss, p.address, ',');
+            getline(ss, temp, ','); p.zip = stoi(temp);
+            getline(ss, temp, ','); p.priority = stoi(temp);
+            getline(ss, temp, ','); p.delivered = (temp == "1");
+        } catch (...) { continue; }
+
+        packageIndex[p.id] = allPackages.size();
+        allPackages.push_back(p);
+        zipRoot = insertZip(zipRoot, p.zip, p.id);
+    }
+
+    cout << " Packages loaded: " << allPackages.size() << endl;
+    return true;
+}
+
+void buildQueue() {
+    for (Package p : allPackages)
+        if (!p.delivered)
+            deliveryQueue.push(p.id);
+    cout << " Queue built.\n";
+}
+
+void deliverNext() {
+    if (deliveryQueue.empty()) {
+        cout << " Queue empty.\n";
+        return;
+    }
+    int id = deliveryQueue.front();
+    deliveryQueue.pop();
+    undoStack.push(id);
+    allPackages[packageIndex[id]].delivered = true;
+    cout << " Delivered package " << id << endl;
+}
+
+void undoDelivery() {
+    if (undoStack.empty()) {
+        cout << " Nothing to undo.\n";
+        return;
+    }
+    int id = undoStack.top();
+    undoStack.pop();
+    allPackages[packageIndex[id]].delivered = false;
+    cout << " Undid delivery of " << id << endl;
+}
+
+void findById() {
+    int id;
+    cout << " Enter ID: ";
+    cin >> id;
+    if (!packageIndex.count(id)) {
+        cout << " Not found.\n";
+        return;
+    }
+    Package p = allPackages[packageIndex[id]];
+    cout << p.id << " " << p.address
+         << " ZIP:" << p.zip
+         << " Priority:" << p.priority
+         << " Delivered:" << p.delivered << endl;
+}
+
+// -------- SORTING ALGORITHMS --------
+void bubbleSort(vector<int>& a) {
+    for (int i = 0; i < a.size(); i++)
+        for (int j = 0; j < a.size() - 1; j++)
+            if (a[j] > a[j+1])
+                swap(a[j], a[j+1]);
+}
+
+void merge(vector<int>& a, int l, int m, int r) {
+    vector<int> L(a.begin()+l, a.begin()+m+1);
+    vector<int> R(a.begin()+m+1, a.begin()+r+1);
+    int i=0,j=0,k=l;
+    while(i<L.size() && j<R.size())
+        a[k++] = (L[i] < R[j]) ? L[i++] : R[j++];
+    while(i<L.size()) a[k++] = L[i++];
+    while(j<R.size()) a[k++] = R[j++];
+}
+
+void mergeSort(vector<int>& a, int l, int r) {
+    if (l >= r) return;
+    int m = (l+r)/2;
+    mergeSort(a,l,m);
+    mergeSort(a,m+1,r);
+    merge(a,l,m,r);
+}
+
+int partition(vector<int>& a, int low, int high) {
+    int p = a[high];
+    int i = low;
+    for (int j = low; j < high; j++)
+        if (a[j] < p)
+            swap(a[i++], a[j]);
+    swap(a[i], a[high]);
+    return i;
+}
+
+void quickSort(vector<int>& a, int low, int high) {
+    if (low < high) {
+        int pi = partition(a, low, high);
+        quickSort(a, low, pi-1);
+        quickSort(a, pi+1, high);
+    }
+}
+
+void sortingMenu() {
+    cout << " Sorting Options:\n";
+    cout << " 1. Enter numbers manually\n";
+    cout << " 2. Load numbers from CSV file\n";
+    cout << " Choice: ";
+
+    int mode;
+    cin >> mode;
+
+    vector<int> numbers;
+    int n, value;
+
+    if (mode == 1) {
+        cout << " How many numbers? ";
+        cin >> n;
+        cout << " Enter numbers:\n ";
+        for (int i = 0; i < n; i++) {
+            cin >> value;
+            numbers.push_back(value);
+        }
+    }
+    else if (mode == 2) {
+        string file;
+        cout << " Enter CSV filename: ";
+        cin >> file;
+        ifstream in(file);
+        if (!in) {
+            cout << " File not found.\n";
+            return;
+        }
+        string line;
+        while (getline(in, line)) {
+            try { numbers.push_back(stoi(line)); }
+            catch (...) {}
+        }
+    }
+    else {
+        cout << " Invalid option.\n";
+        return;
+    }
+
+    cout << " Choose Sorting Algorithm:\n";
+    cout << " 1. Bubble Sort\n";
+    cout << " 2. Merge Sort\n";
+    cout << " 3. Quick Sort\n";
+    cout << " Choice: ";
+
+    int alg;
+    cin >> alg;
+
+    if (alg == 1) bubbleSort(numbers);
+    else if (alg == 2) mergeSort(numbers, 0, numbers.size()-1);
+    else if (alg == 3) quickSort(numbers, 0, numbers.size()-1);
+    else { cout << " Invalid algorithm.\n"; return; }
+
+    cout << " Sorted result: ";
+    for (int x : numbers) cout << x << " ";
+    cout << endl;
+}
+
+int main() {
+    int choice;
+    string file;
+
+    do {
+        cout << "\n ==== MENU ====\n";
+        cout << " 1. Load default package file (data/packages200.csv)\n";
+        cout << " 2. Load packages from custom file\n";
+        cout << " 3. View all packages\n";
+        cout << " 4. Build queue\n";
+        cout << " 5. Deliver next package\n";
+        cout << " 6. Undo delivery\n";
+        cout << " 7. Find package by ID (hash)\n";
+        cout << " 8. View ZIP-ordered tree\n";
+        cout << " 9. Pathfinding using graph\n";
+        cout << " 10. Sorting menu\n";
+        cout << " 0. Exit\n Choice: ";
+
+        cin >> choice;
+
+        if (choice == 1) loadCSV("data/packages200.csv");
+        if (choice == 2) { cout << " Enter filename: "; cin >> file; loadCSV(file); }
+        if (choice == 3) for (Package p : allPackages) cout << p.id << " " << p.address << endl;
+        if (choice == 4) buildQueue();
+        if (choice == 5) deliverNext();
+        if (choice == 6) undoDelivery();
+        if (choice == 7) findById();
+        if (choice == 8) printZipTree(zipRoot);
+        if (choice == 9) { string s,e; cout << " Start: "; cin >> s; cout << " End: "; cin >> e; findPath(s,e); }
+        if (choice == 10) sortingMenu();
+
+    } while (choice != 0);
+
+    return 0;
+}
+
+
